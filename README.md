@@ -2,6 +2,10 @@
 
 An Android app that scans documents with the phone camera and saves a clean result as a PDF or an image.
 
+## Download
+
+Get the APK from the [latest release](https://github.com/kevnsamuell/ezscan/releases/latest). Android 10 or newer, 64-bit ARM.
+
 ## Working now
 
 - Camera with a live outline that follows the page's edges
