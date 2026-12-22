@@ -177,10 +177,17 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
             // 3:4 is the camera's own shape, so the preview shows everything it sees.
             Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
                 AndroidView(
-                    factory = { PreviewView(it).apply { this.controller = controller } },
+                    factory = {
+                        PreviewView(it).apply {
+                            // Draws the preview in the same layer as the outline, so the
+                            // two are always updated together.
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            this.controller = controller
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
-                Outline(found ?: Quad.DEFAULT, isPage = found != null)
+                Outline { found }
             }
         }
         Text(
@@ -203,9 +210,12 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
 }
 
 @Composable
-private fun Outline(quad: Quad, isPage: Boolean) {
-    val color = if (isPage) Color(0xFF4ADE80) else Color.White
+private fun Outline(page: () -> Quad?) {
     Canvas(Modifier.fillMaxSize()) {
+        // Read while drawing, so every new outline forces a redraw.
+        val found = page()
+        val quad = found ?: Quad.DEFAULT
+        val color = if (found != null) Color(0xFF4ADE80) else Color.White
         val points = quad.corners.map { Offset(it.x * size.width, it.y * size.height) }
         val path = Path().apply {
             moveTo(points[0].x, points[0].y)

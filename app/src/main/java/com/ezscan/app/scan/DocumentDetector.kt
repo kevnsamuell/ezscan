@@ -12,6 +12,8 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Finds the outline of a sheet of paper in a grey image.
@@ -30,31 +32,54 @@ object DocumentDetector {
     /** How much brighter (0-255) the inside must be than the outside. */
     private const val MIN_CONTRAST = 20.0
 
+    /** Points checked along each side of an outline. */
+    private const val SAMPLES = 60
+
+    /**
+     * Light/dark split levels to try, relative to the automatic one. A lower level keeps a
+     * shadowed part of the page; a higher one separates the page from a lamp's reflection.
+     */
+    private val LEVELS = doubleArrayOf(0.7, 1.0, 1.25)
+
     /** Returns null when nothing looks enough like a page. */
     fun detect(gray: Mat): Quad? {
         val scale = min(1.0, WORK_SIDE / max(gray.width(), gray.height()))
         val small = Mat()
         val bright = Mat()
+        val other = Mat()
         val edges = Mat()
+        val faintEdges = Mat()
         try {
             Imgproc.resize(gray, small, Size(), scale, scale, Imgproc.INTER_AREA)
             Imgproc.GaussianBlur(small, small, Size(5.0, 5.0), 0.0)
 
-            // The light parts of the picture, with writing filled in and thin links broken.
-            Imgproc.threshold(small, bright, 0.0, 255.0, Imgproc.THRESH_BINARY + Imgproc.THRESH_OTSU)
-            morph(bright, Imgproc.MORPH_CLOSE, 9.0)
-            morph(bright, Imgproc.MORPH_OPEN, 5.0)
+            val automatic = Imgproc.threshold(
+                small, bright, 0.0, 255.0, Imgproc.THRESH_BINARY + Imgproc.THRESH_OTSU,
+            )
+            clean(bright)
 
+            // Outlines from light areas work when the page runs off the screen.
+            val candidates = ArrayList<List<Point>>()
+            for (level in LEVELS) {
+                Imgproc.threshold(small, other, automatic * level, 255.0, Imgproc.THRESH_BINARY)
+                clean(other)
+                contours(other, Imgproc.RETR_EXTERNAL).mapNotNullTo(candidates, ::fourCorners)
+            }
+            // Outlines from edges work when the table is nearly as light as the page.
             Imgproc.Canny(small, edges, 50.0, 150.0)
             morph(edges, Imgproc.MORPH_DILATE, 3.0)
+            contours(edges, Imgproc.RETR_LIST).mapNotNullTo(candidates, ::simpleQuad)
 
-            // Outlines from both: light areas work when the page runs off the screen,
-            // edges work when the table is nearly as light as the page.
-            val candidates = contours(bright, Imgproc.RETR_EXTERNAL).mapNotNull(::fourCorners) +
-                contours(edges, Imgproc.RETR_LIST).mapNotNull(::simpleQuad)
+            // Fainter edges, only used to check how well an outline follows the picture.
+            Imgproc.Canny(small, faintEdges, 20.0, 60.0)
+            morph(faintEdges, Imgproc.MORPH_DILATE, 5.0)
+            val edgePixels = ByteArray(faintEdges.width() * faintEdges.height())
+            faintEdges.get(0, 0, edgePixels)
 
             val best = candidates
-                .mapNotNull { points -> score(points, small, bright)?.let { points to it } }
+                .mapNotNull { points ->
+                    score(points, small, bright, edgePixels)?.let { points to it }
+                }
                 .maxByOrNull { it.second }
                 ?.first ?: return null
 
@@ -64,12 +89,20 @@ object DocumentDetector {
         } finally {
             small.release()
             bright.release()
+            other.release()
             edges.release()
+            faintEdges.release()
         }
     }
 
+    /** Fills in writing and breaks thin links between light areas. */
+    private fun clean(binary: Mat) {
+        morph(binary, Imgproc.MORPH_CLOSE, 9.0)
+        morph(binary, Imgproc.MORPH_OPEN, 5.0)
+    }
+
     /** How page-like an outline is (bigger is better), or null if it isn't at all. */
-    private fun score(points: List<Point>, gray: Mat, bright: Mat): Double? {
+    private fun score(points: List<Point>, gray: Mat, bright: Mat, edges: ByteArray): Double? {
         val polygon = MatOfPoint(*points.toTypedArray())
         val mask = Mat.zeros(gray.size(), CvType.CV_8UC1)
         val outside = Mat()
@@ -85,12 +118,33 @@ object DocumentDetector {
             val contrast = Core.mean(gray, mask).`val`[0] - Core.mean(gray, outside).`val`[0]
             if (contrast < MIN_CONTRAST) return null
 
-            return fraction * fill * fill
+            // A side that cuts across the page lies on no edge, so it costs a lot.
+            return fraction * fill * edgeSupport(points, edges, gray.width(), gray.height()).pow(3)
         } finally {
             polygon.release()
             mask.release()
             outside.release()
         }
+    }
+
+    /** Share of the outline that lies on edges. Sides along the picture's border count half. */
+    private fun edgeSupport(points: List<Point>, edges: ByteArray, width: Int, height: Int): Double {
+        var total = 0.0
+        for (side in points.indices) {
+            val from = points[side]
+            val to = points[(side + 1) % points.size]
+            for (step in 0 until SAMPLES) {
+                val along = step / (SAMPLES - 1.0)
+                val x = (from.x + (to.x - from.x) * along).roundToInt().coerceIn(0, width - 1)
+                val y = (from.y + (to.y - from.y) * along).roundToInt().coerceIn(0, height - 1)
+                total += when {
+                    x <= 2 || y <= 2 || x >= width - 3 || y >= height - 3 -> 0.5
+                    edges[y * width + x] != 0.toByte() -> 1.0
+                    else -> 0.0
+                }
+            }
+        }
+        return total / (SAMPLES * points.size)
     }
 
     private fun morph(image: Mat, operation: Int, size: Double) {
