@@ -54,10 +54,16 @@ class MainActivity : ComponentActivity() {
                 else -> scan.goHome()
             }
         }
-        LaunchedEffect(scan.problem) {
-            scan.problem?.let {
+        LaunchedEffect(scan.message) {
+            scan.message?.let {
                 Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
-                scan.problem = null
+                scan.message = null
+            }
+        }
+        LaunchedEffect(scan.toShare) {
+            scan.toShare?.let {
+                scan.toShare = null
+                startActivity(it)
             }
         }
         // Android's own photo picker: the app only ever sees the photos that are chosen.
@@ -97,6 +103,8 @@ class MainActivity : ComponentActivity() {
                     onRetake = { scan.openCamera(Shot.RETAKE) },
                     onDeletePage = scan::deletePage,
                     onAddPage = { scan.openCamera(Shot.ADD_PAGE) },
+                    onSave = scan::save,
+                    onShare = scan::share,
                     onDone = scan::goHome,
                 )
             } else {

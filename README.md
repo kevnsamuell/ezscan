@@ -9,10 +9,11 @@ An Android app that scans documents with the phone camera and saves a clean resu
 - Original, Enhanced and Black & white looks
 - Documents with several pages, saved in the app, with rename and delete
 - Import photos from the phone
+- Save or share as a PDF or as images
 
 ## Planned
 
-- Save or share as PDF or image
+- App icon and a signed release build
 
 ## Tech
 

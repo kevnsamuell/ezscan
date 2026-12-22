@@ -1,6 +1,7 @@
 package com.ezscan.app
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -13,6 +14,11 @@ import com.ezscan.app.data.Document
 import com.ezscan.app.data.Library
 import com.ezscan.app.data.Page
 import com.ezscan.app.data.loadPicked
+import com.ezscan.app.export.Format
+import com.ezscan.app.export.IMAGE_FOLDER
+import com.ezscan.app.export.PDF_FOLDER
+import com.ezscan.app.export.saveToPhone
+import com.ezscan.app.export.shareIntent
 import com.ezscan.app.scan.Filter
 import com.ezscan.app.scan.Quad
 import com.ezscan.app.ui.camera.Capture
@@ -63,8 +69,11 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
     var progress by mutableStateOf<String?>(null)
         private set
 
-    /** Something that went wrong and should be told to the user. */
-    var problem by mutableStateOf<String?>(null)
+    /** Something the user should be told, such as where a file went or what went wrong. */
+    var message by mutableStateOf<String?>(null)
+
+    /** A share pop-up waiting to be shown. */
+    var toShare by mutableStateOf<Intent?>(null)
 
     val open: Document? get() = documents.find { it.id == openId }
     private val openPage: Page? get() = open?.pages?.getOrNull(pageIndex)
@@ -160,7 +169,7 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (documents.none { it.id == documentId }) inFiles { library.delete(documentId) }
             if (failed > 0) {
-                problem = if (photos.size == 1) "Couldn't open that photo"
+                message = if (photos.size == 1) "Couldn't open that photo"
                 else "Couldn't open $failed of the ${photos.size} photos"
             }
         }
@@ -233,6 +242,28 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
         inFiles { library.delete(document.id) }
     }
 
+    fun save(format: Format) {
+        val document = open ?: return
+        val scans = document.pages.map { library.scan(document.id, it.id) }
+        inBackground("Couldn't save to your phone", {
+            saveToPhone(getApplication(), document.name, scans, format)
+        }) {
+            message = when {
+                format == Format.PDF -> "PDF saved to $PDF_FOLDER"
+                scans.size == 1 -> "Image saved to $IMAGE_FOLDER"
+                else -> "${scans.size} images saved to $IMAGE_FOLDER"
+            }
+        }
+    }
+
+    fun share(format: Format) {
+        val document = open ?: return
+        val scans = document.pages.map { library.scan(document.id, it.id) }
+        inBackground("Couldn't prepare the files to share", {
+            shareIntent(getApplication(), document.name, scans, format)
+        }) { toShare = it }
+    }
+
     fun goHome() {
         screen = Screen.Home
     }
@@ -263,7 +294,7 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(files) {
             runCatching(job).onFailure {
                 Log.e("ezscan", "Could not save a change", it)
-                problem = "Couldn't save that change"
+                message = "Couldn't save that change"
             }
         }
     }
@@ -277,7 +308,7 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e("ezscan", failure, e)
-                problem = failure
+                message = failure
             } finally {
                 working--
             }
