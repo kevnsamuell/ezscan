@@ -21,16 +21,18 @@ import androidx.compose.ui.unit.dp
 
 /** Shows the straightened page. Filters, adjusting and saving come in later stages. */
 @Composable
-fun ResultScreen(page: Bitmap, onRetake: () -> Unit, onDone: () -> Unit) {
+fun ResultScreen(page: Bitmap, onRetake: () -> Unit, onAdjust: () -> Unit, onDone: () -> Unit) {
     val image = remember(page) { page.asImageBitmap() }
     Scaffold(
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = onRetake, modifier = Modifier.weight(1f)) { Text("Retake") }
-                Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Done") }
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 48.dp)) {
+                OutlinedButton(onClick = onAdjust, modifier = Modifier.fillMaxWidth()) {
+                    Text("Adjust outline")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onRetake, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Done") }
+                }
             }
         },
     ) { padding ->

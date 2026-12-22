@@ -14,6 +14,20 @@ data class Pt(val x: Float, val y: Float)
 data class Quad(val topLeft: Pt, val topRight: Pt, val bottomRight: Pt, val bottomLeft: Pt) {
     val corners: List<Pt> get() = listOf(topLeft, topRight, bottomRight, bottomLeft)
 
+    /** This quad with corner number [index] (in [corners] order) moved to [point]. */
+    fun withCorner(index: Int, point: Pt): Quad {
+        val c = corners.toMutableList().also { it[index] = point }
+        return Quad(c[0], c[1], c[2], c[3])
+    }
+
+    /** False if the sides cross or fold inwards, which can't be flattened into a page. */
+    fun isConvex(): Boolean = (0..3).all { i ->
+        val a = corners[i]
+        val b = corners[(i + 1) % 4]
+        val c = corners[(i + 2) % 4]
+        (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > 0.0005f
+    }
+
     /** Moves this quad part of the way towards [other], to stop the outline jittering. */
     fun towards(other: Quad, amount: Float): Quad {
         fun mix(a: Pt, b: Pt) = Pt(a.x + (b.x - a.x) * amount, a.y + (b.y - a.y) * amount)
@@ -34,6 +48,9 @@ data class Quad(val topLeft: Pt, val topRight: Pt, val bottomRight: Pt, val bott
     companion object {
         /** The frame shown when no page is found. */
         val DEFAULT = Quad(Pt(0.08f, 0.08f), Pt(0.92f, 0.08f), Pt(0.92f, 0.92f), Pt(0.08f, 0.92f))
+
+        /** The whole image. */
+        val FULL = Quad(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 1f), Pt(0f, 1f))
 
         /** Puts four points in any order into top-left, top-right, bottom-right, bottom-left. */
         fun fromUnordered(points: List<Pt>): Quad {

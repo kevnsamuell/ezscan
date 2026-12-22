@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ezscan.app.ui.camera.CameraScreen
+import com.ezscan.app.ui.crop.AdjustScreen
 import com.ezscan.app.ui.home.HomeScreen
 import com.ezscan.app.ui.review.ResultScreen
 import org.opencv.android.OpenCVLoader
@@ -42,7 +43,11 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Screens() {
         BackHandler(enabled = scan.screen != Screen.Home) {
-            if (scan.screen == Screen.Result) scan.openCamera() else scan.goHome()
+            when (scan.screen) {
+                Screen.Adjust -> scan.cancelAdjust()
+                Screen.Result -> scan.openCamera()
+                else -> scan.goHome()
+            }
         }
         when (scan.screen) {
             Screen.Home -> HomeScreen(
@@ -57,8 +62,16 @@ class MainActivity : ComponentActivity() {
                         CircularProgressIndicator()
                     }
                 } else {
-                    ResultScreen(page, onRetake = scan::openCamera, onDone = scan::goHome)
+                    ResultScreen(
+                        page,
+                        onRetake = scan::openCamera,
+                        onAdjust = scan::openAdjust,
+                        onDone = scan::goHome,
+                    )
                 }
+            }
+            Screen.Adjust -> scan.capture?.let {
+                AdjustScreen(it, onApply = scan::applyOutline, onCancel = scan::cancelAdjust)
             }
         }
     }
