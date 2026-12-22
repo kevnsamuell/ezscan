@@ -59,5 +59,5 @@ fun toCapture(image: ImageProxy, shown: Quad): Capture {
         rgba.release()
         gray.release()
     }
-    return Capture(photo, refined?.takeIf { it.isCloseTo(shown, 0.05f) } ?: shown)
+    return Capture(photo, refined?.takeIf { it.isCloseTo(shown, 0.15f) } ?: shown)
 }

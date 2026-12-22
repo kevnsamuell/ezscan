@@ -128,8 +128,9 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
                 if (quad != null) {
                     missed = 0
                     val last = found
-                    // Glide to nearby positions, but jump straight to a clearly new one.
-                    found = if (last != null && last.isCloseTo(quad, 0.1f)) last.towards(quad, 0.5f) else quad
+                    // Only smooth away tiny jitter. Any real movement is followed at once,
+                    // so the outline doesn't trail behind the page.
+                    found = if (last != null && last.isCloseTo(quad, 0.012f)) last.towards(quad, 0.5f) else quad
                 } else if (++missed >= LOST_AFTER) {
                     found = null
                 }
