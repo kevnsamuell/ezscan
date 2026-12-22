@@ -1,78 +1,220 @@
 package com.ezscan.app
 
-import android.graphics.Bitmap
+import android.app.Application
+import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ezscan.app.data.Document
+import com.ezscan.app.data.Library
+import com.ezscan.app.data.Page
+import com.ezscan.app.scan.Filter
 import com.ezscan.app.scan.Quad
-import com.ezscan.app.scan.straighten
 import com.ezscan.app.ui.camera.Capture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** What the next photo is for. */
+enum class Shot { NEW_DOCUMENT, ADD_PAGE, RETAKE }
 
 sealed interface Screen {
     data object Home : Screen
-    data object Camera : Screen
-    data object Result : Screen
+    data class Camera(val shot: Shot) : Screen
+    data object Pages : Screen
     data object Adjust : Screen
 }
 
-/** Which screen is showing, and the scan in progress. Survives the screen being rebuilt. */
-class ScanViewModel : ViewModel() {
+/** Which screen is showing, and the saved documents. Survives the screen being rebuilt. */
+class ScanViewModel(application: Application) : AndroidViewModel(application) {
+    private val library = Library(File(application.filesDir, "documents"))
+
+    /** One file job at a time, in the order asked for. */
+    private val files = Dispatchers.IO.limitedParallelism(1)
+
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
 
-    /** The photo and outline are kept so the outline can be adjusted later. */
-    var capture: Capture? = null
+    var documents by mutableStateOf(emptyList<Document>())
         private set
 
-    var page by mutableStateOf<Bitmap?>(null)
+    private var openId by mutableStateOf<String?>(null)
+
+    /** The page being looked at in the open document. */
+    var pageIndex by mutableIntStateOf(0)
         private set
 
-    private var work: Job? = null
+    /** How many pages are still being processed. */
+    var working by mutableIntStateOf(0)
+        private set
 
-    fun openCamera() {
-        discard()
-        screen = Screen.Camera
+    /** Something that went wrong and should be told to the user. */
+    var problem by mutableStateOf<String?>(null)
+
+    val open: Document? get() = documents.find { it.id == openId }
+    private val openPage: Page? get() = open?.pages?.getOrNull(pageIndex)
+
+    init {
+        inBackground("Couldn't read your saved scans", { library.all() }) { saved ->
+            documents = sorted((documents + saved).distinctBy { it.id })
+        }
     }
 
-    fun onCaptured(new: Capture) = show(new)
+    fun photoFile(document: Document, page: Page) = library.photo(document.id, page.id)
+
+    fun scanFile(document: Document, page: Page) = library.scan(document.id, page.id)
+
+    fun openCamera(shot: Shot = Shot.NEW_DOCUMENT) {
+        screen = Screen.Camera(shot)
+    }
+
+    fun closeCamera() {
+        val shot = (screen as? Screen.Camera)?.shot
+        screen = if (shot == null || shot == Shot.NEW_DOCUMENT) Screen.Home else Screen.Pages
+    }
+
+    /** Saves a new photo straight away, so a scan can't be lost by leaving the app. */
+    fun onCaptured(capture: Capture) {
+        val shot = (screen as? Screen.Camera)?.shot ?: return
+        val existing = if (shot == Shot.NEW_DOCUMENT) null else open
+        val replaced = if (shot == Shot.RETAKE) openPage else null
+        val documentId = existing?.id ?: library.newId()
+        val filter = openPage?.takeIf { existing != null }?.filter ?: Filter.ENHANCED
+        val page = Page(library.newId(), capture.quad, filter)
+        val created = System.currentTimeMillis()
+        openId = documentId
+        if (existing == null) pageIndex = 0
+        screen = Screen.Pages
+        inBackground("Couldn't save that scan", {
+            library.savePhoto(documentId, page.id, capture.photo)
+            library.render(documentId, page)
+        }) {
+            val document = documents.find { it.id == documentId }
+                ?: if (existing == null) {
+                    Document(documentId, defaultName(created), created, emptyList())
+                } else {
+                    // Deleted while this page was processing: don't bring it back.
+                    inFiles { library.delete(documentId) }
+                    return@inBackground
+                }
+            val at = document.pages.indexOfFirst { it.id == replaced?.id }
+            val pages = document.pages.toMutableList()
+            if (at >= 0) pages[at] = page else pages.add(page)
+            put(document.copy(pages = pages))
+            if (at >= 0) inFiles { library.deletePage(documentId, replaced!!.id) }
+            if (openId == documentId) pageIndex = pages.indexOf(page)
+        }
+    }
+
+    fun openDocument(document: Document) {
+        openId = document.id
+        pageIndex = 0
+        screen = Screen.Pages
+    }
+
+    fun showPage(index: Int) {
+        pageIndex = index
+    }
+
+    fun setFilter(filter: Filter) {
+        val page = openPage ?: return
+        if (page.filter != filter) redraw(page.copy(filter = filter))
+    }
 
     fun openAdjust() {
         screen = Screen.Adjust
     }
 
     fun cancelAdjust() {
-        screen = Screen.Result
+        screen = Screen.Pages
     }
 
     fun applyOutline(quad: Quad) {
-        val old = capture ?: return
-        if (quad == old.quad) cancelAdjust() else show(old.copy(quad = quad))
+        val page = openPage
+        screen = Screen.Pages
+        if (page != null && page.quad != quad) redraw(page.copy(quad = quad))
     }
 
-    private fun show(new: Capture) {
-        work?.cancel()
-        capture = new
-        page = null
-        screen = Screen.Result
-        work = viewModelScope.launch {
-            page = withContext(Dispatchers.Default) { straighten(new.photo, new.quad) }
+    fun deletePage() {
+        val document = open ?: return
+        val page = openPage ?: return
+        if (document.pages.size == 1) {
+            delete(document)
+            goHome()
+        } else {
+            val pages = document.pages - page
+            pageIndex = pageIndex.coerceAtMost(pages.lastIndex)
+            put(document.copy(pages = pages))
+            inFiles { library.deletePage(document.id, page.id) }
         }
     }
 
+    fun rename(document: Document, name: String) {
+        val now = documents.find { it.id == document.id } ?: return
+        if (name.isNotBlank()) put(now.copy(name = name.trim()))
+    }
+
+    fun delete(document: Document) {
+        documents = documents.filterNot { it.id == document.id }
+        inFiles { library.delete(document.id) }
+    }
+
     fun goHome() {
-        discard()
         screen = Screen.Home
     }
 
-    private fun discard() {
-        work?.cancel()
-        capture = null
-        page = null
+    private fun redraw(page: Page) {
+        val document = open ?: return
+        put(document.withPage(page))
+        inBackground("Couldn't update that page", { library.render(document.id, page) }) {
+            val now = documents.find { it.id == document.id } ?: return@inBackground
+            val current = now.pages.find { it.id == page.id } ?: return@inBackground
+            put(now.withPage(current.copy(revision = current.revision + 1)))
+        }
+    }
+
+    private fun Document.withPage(page: Page) = copy(pages = pages.map { if (it.id == page.id) page else it })
+
+    private fun put(document: Document) {
+        documents = sorted(documents.filterNot { it.id == document.id } + document)
+        inFiles { library.save(document) }
+    }
+
+    private fun sorted(list: List<Document>) = list.sortedByDescending { it.created }
+
+    private fun defaultName(created: Long) =
+        "Scan " + SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(created))
+
+    private fun inFiles(job: () -> Unit) {
+        viewModelScope.launch(files) {
+            runCatching(job).onFailure {
+                Log.e("ezscan", "Could not save a change", it)
+                problem = "Couldn't save that change"
+            }
+        }
+    }
+
+    private fun <T> inBackground(failure: String, job: () -> T, then: (T) -> Unit) {
+        working++
+        viewModelScope.launch {
+            try {
+                then(withContext(files) { job() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ezscan", failure, e)
+                problem = failure
+            } finally {
+                working--
+            }
+        }
     }
 }

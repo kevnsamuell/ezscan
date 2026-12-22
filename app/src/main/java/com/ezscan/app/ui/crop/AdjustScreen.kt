@@ -30,7 +30,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -41,7 +40,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ezscan.app.scan.Pt
 import com.ezscan.app.scan.Quad
-import com.ezscan.app.ui.camera.Capture
 import kotlin.math.roundToInt
 
 private val OUTLINE = Color(0xFF4ADE80)
@@ -51,9 +49,8 @@ private const val ZOOM = 3f
 
 /** Drag the four corners of the outline on the original photo. */
 @Composable
-fun AdjustScreen(capture: Capture, onApply: (Quad) -> Unit, onCancel: () -> Unit) {
-    val image = remember(capture.photo) { capture.photo.asImageBitmap() }
-    var quad by remember(capture) { mutableStateOf(capture.quad) }
+fun AdjustScreen(image: ImageBitmap, outline: Quad, onApply: (Quad) -> Unit, onCancel: () -> Unit) {
+    var quad by remember(outline) { mutableStateOf(outline) }
 
     Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
         Editor(image, quad, onChange = { quad = it }, Modifier.weight(1f).fillMaxWidth())

@@ -145,7 +145,11 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
             .build()
     }
     val camera = remember {
-        ImageCapture.Builder().setResolutionSelector(fourByThree(null)).build()
+        ImageCapture.Builder()
+            .setResolutionSelector(fourByThree(null))
+            // A scan is worth a short wait: let focus and exposure settle first.
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .build()
     }
 
     DisposableEffect(frames) {

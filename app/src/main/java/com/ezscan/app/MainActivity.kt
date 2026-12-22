@@ -17,12 +17,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ezscan.app.ui.camera.CameraScreen
 import com.ezscan.app.ui.crop.AdjustScreen
 import com.ezscan.app.ui.home.HomeScreen
-import com.ezscan.app.ui.review.ResultScreen
+import com.ezscan.app.ui.rememberPicture
+import com.ezscan.app.ui.review.DocumentScreen
 import org.opencv.android.OpenCVLoader
 
 class MainActivity : ComponentActivity() {
@@ -45,35 +47,62 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = scan.screen != Screen.Home) {
             when (scan.screen) {
                 Screen.Adjust -> scan.cancelAdjust()
-                Screen.Result -> scan.openCamera()
+                is Screen.Camera -> scan.closeCamera()
                 else -> scan.goHome()
             }
         }
-        when (scan.screen) {
-            Screen.Home -> HomeScreen(
-                onCamera = scan::openCamera,
-                onImport = { notYet("Import") },
-            )
-            Screen.Camera -> CameraScreen(onCaptured = scan::onCaptured, onClose = scan::goHome)
-            Screen.Result -> {
-                val page = scan.page
-                if (page == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    ResultScreen(
-                        page,
-                        onRetake = scan::openCamera,
-                        onAdjust = scan::openAdjust,
-                        onDone = scan::goHome,
-                    )
-                }
-            }
-            Screen.Adjust -> scan.capture?.let {
-                AdjustScreen(it, onApply = scan::applyOutline, onCancel = scan::cancelAdjust)
+        LaunchedEffect(scan.problem) {
+            scan.problem?.let {
+                Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
+                scan.problem = null
             }
         }
+        val document = scan.open
+        when (scan.screen) {
+            Screen.Home -> HomeScreen(
+                documents = scan.documents,
+                cover = { scan.scanFile(it, it.pages.first()) },
+                onOpen = scan::openDocument,
+                onRename = scan::rename,
+                onDelete = scan::delete,
+                onCamera = { scan.openCamera() },
+                onImport = { notYet("Import") },
+            )
+            is Screen.Camera -> CameraScreen(onCaptured = scan::onCaptured, onClose = scan::closeCamera)
+            Screen.Pages -> if (document != null) {
+                DocumentScreen(
+                    document = document,
+                    pageIndex = scan.pageIndex,
+                    busy = scan.working > 0,
+                    scanFile = { scan.scanFile(document, it) },
+                    onPageShown = scan::showPage,
+                    onFilter = scan::setFilter,
+                    onAdjust = scan::openAdjust,
+                    onRetake = { scan.openCamera(Shot.RETAKE) },
+                    onDeletePage = scan::deletePage,
+                    onAddPage = { scan.openCamera(Shot.ADD_PAGE) },
+                    onDone = scan::goHome,
+                )
+            } else {
+                Waiting()
+                // The first page couldn't be saved, so there is nothing to show.
+                LaunchedEffect(scan.working) { if (scan.working == 0) scan.goHome() }
+            }
+            Screen.Adjust -> {
+                val page = document?.pages?.getOrNull(scan.pageIndex) ?: return
+                val photo = rememberPicture(scan.photoFile(document, page), 0, maxSide = 4096)
+                if (photo == null) {
+                    Waiting()
+                } else {
+                    AdjustScreen(photo, page.quad, onApply = scan::applyOutline, onCancel = scan::cancelAdjust)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Waiting() {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
 
     private fun notYet(feature: String) {
