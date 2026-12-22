@@ -10,10 +10,12 @@ An Android app that scans documents with the phone camera and saves a clean resu
 - Documents with several pages, saved in the app, with rename and delete
 - Import photos from the phone
 - Save or share as a PDF or as images
+- Tap to focus, pinch to zoom
+- Pages shot at an angle keep their true proportions
 
 ## Planned
 
-- App icon and a signed release build
+- A signed release build
 
 ## Tech
 

@@ -11,18 +11,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.ezscan.app.ui.EzscanTheme
 import com.ezscan.app.ui.camera.CameraScreen
 import com.ezscan.app.ui.crop.AdjustScreen
 import com.ezscan.app.ui.home.HomeScreen
@@ -38,8 +35,7 @@ class MainActivity : ComponentActivity() {
         if (!OpenCVLoader.initLocal()) Log.e("ezscan", "OpenCV failed to load")
         enableEdgeToEdge()
         setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) {
+            EzscanTheme {
                 Surface(Modifier.fillMaxSize()) { Screens() }
             }
         }
@@ -128,5 +124,4 @@ class MainActivity : ComponentActivity() {
     private fun Waiting() {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
-
 }

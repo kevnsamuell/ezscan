@@ -7,7 +7,10 @@ import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.DisplayOrientedMeteringPointFactory
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -19,6 +22,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +69,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ezscan.app.scan.Quad
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -135,6 +143,16 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     var live by remember { mutableStateOf<LiveFrame?>(null) }
     val pageFound by remember { derivedStateOf { live?.page != null } }
     var busy by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf<Camera?>(null) }
+    // Where the user last tapped to focus, while the ring is shown there.
+    var focusedAt by remember { mutableStateOf<Offset?>(null) }
+    val display = LocalView.current.display
+    LaunchedEffect(focusedAt) {
+        if (focusedAt != null) {
+            delay(1200)
+            focusedAt = null
+        }
+    }
 
     // There is no separate preview: the screen shows the very frames that are analyzed.
     val frames = remember {
@@ -182,7 +200,7 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     LaunchedEffect(owner) {
         val provider = ProcessCameraProvider.awaitInstance(context)
         try {
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, frames, camera)
+            controls = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, frames, camera)
         } catch (e: Exception) {
             Log.e(TAG, "Could not start the camera", e)
             Toast.makeText(context, "Couldn't start the camera", Toast.LENGTH_SHORT).show()
@@ -231,12 +249,40 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             // 3:4 is the camera's own shape, so the picture shows everything it sees.
-            Canvas(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clipToBounds()) {
+            Canvas(
+                Modifier.fillMaxWidth().aspectRatio(3f / 4f).clipToBounds()
+                    // Tap to focus on a spot.
+                    .pointerInput(Unit) {
+                        detectTapGestures { tap ->
+                            val bound = controls ?: return@detectTapGestures
+                            val points = DisplayOrientedMeteringPointFactory(
+                                display, bound.cameraInfo, size.width.toFloat(), size.height.toFloat(),
+                            )
+                            bound.cameraControl.startFocusAndMetering(
+                                FocusMeteringAction.Builder(points.createPoint(tap.x, tap.y)).build(),
+                            )
+                            focusedAt = tap
+                        }
+                    }
+                    // Pinch to zoom.
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, _, pinch, _ ->
+                            val bound = controls ?: return@detectTransformGestures
+                            val zoom = bound.cameraInfo.zoomState.value ?: return@detectTransformGestures
+                            if (pinch != 1f) {
+                                bound.cameraControl.setZoomRatio(
+                                    (zoom.zoomRatio * pinch).coerceIn(zoom.minZoomRatio, zoom.maxZoomRatio),
+                                )
+                            }
+                        }
+                    },
+            ) {
                 val frame = live
                 if (frame != null) {
                     drawImage(frame.picture, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
                 }
                 drawOutline(frame?.page)
+                focusedAt?.let { drawCircle(Color.White, radius = 28.dp.toPx(), center = it, style = Stroke(2.dp.toPx())) }
             }
         }
         Text(

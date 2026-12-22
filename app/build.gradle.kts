@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -16,9 +18,33 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = "1.0"
         // Only the phone's processor type, so OpenCV doesn't bloat the app.
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // The release signing key lives outside the project (D:\Android\keys), never in the code.
+    val keyProps = Properties().apply {
+        val f = file("D:/Android/keys/ezscan.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keyProps.isNotEmpty()) create("release") {
+            storeFile = file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+            // Only for the one-time move from the test build: lets the saved documents be
+            // copied back in. Normal release builds leave this off.
+            isDebuggable = providers.gradleProperty("migrationBuild").isPresent
+        }
     }
 
     compileOptions {

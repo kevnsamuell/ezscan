@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sheet of paper with a scanning bar across it, in the flat "material" style: layers of
+     paper, a folded corner, and a long shadow falling at 45 degrees. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Long shadow -->
+    <path android:pathData="M61,31 L141,111 L116,156 L36.6,76.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="52"
+                android:startY="54"
+                android:endX="88"
+                android:endY="90"
+                android:startColor="#40000000"
+                android:endColor="#00000000" />
+        </aapt:attr>
+    </path>
+
+    <!-- Sheet, with a darker bottom edge -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,31 H61 L72,42 V75 Q72,77 70,77 H38 Q36,77 36,75 V33 Q36,31 38,31 Z" />
+    <path
+        android:fillColor="#1F1A237E"
+        android:pathData="M36,75.5 H72 Q71.8,77 70,77 H38 Q36.2,77 36,75.5 Z" />
+
+    <!-- Folded corner and the shadow it casts -->
+    <path
+        android:fillColor="#1F000000"
+        android:pathData="M61,42 H72 V50 Z" />
+    <path
+        android:fillColor="#BBD3FB"
+        android:pathData="M61,31 L72,42 H63 Q61,42 61,40 Z" />
+
+    <!-- Text already scanned (above the bar) is crisp; text still to come is faint -->
+    <path
+        android:fillColor="#3367D6"
+        android:pathData="M42,39 H55 V42 H42 Z M42,46 H66 V49 H42 Z" />
+    <path
+        android:fillColor="#C6DAFC"
+        android:pathData="M42,65 H66 V68 H42 Z M42,71 H58 V74 H42 Z" />
+
+    <!-- Scanning bar -->
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M36,59 H72 V61.5 H36 Z" />
+    <path
+        android:fillColor="#FFC107"
+        android:pathData="M30.5,53 H77.5 Q80,53 80,55.5 V57.5 Q80,60 77.5,60 H30.5 Q28,60 28,57.5 V55.5 Q28,53 30.5,53 Z" />
+    <path
+        android:fillColor="#59FFFFFF"
+        android:pathData="M30.5,53 H77.5 Q79.5,53 79.9,54.2 H28.1 Q28.5,53 30.5,53 Z" />
+    <path
+        android:fillColor="#FFA000"
+        android:pathData="M28,58 H80 Q79.8,60 77.5,60 H30.5 Q28.2,60 28,58 Z" />
+</vector>
