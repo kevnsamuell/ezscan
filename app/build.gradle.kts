@@ -47,6 +47,12 @@ android {
         }
     }
 
+    // Android's extra code check before a release needs a large separate download, so it is
+    // off. Turn it back on to have problems reported while building.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

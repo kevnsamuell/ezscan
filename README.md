@@ -13,10 +13,6 @@ An Android app that scans documents with the phone camera and saves a clean resu
 - Tap to focus, pinch to zoom
 - Pages shot at an angle keep their true proportions
 
-## Planned
-
-- A signed release build
-
 ## Tech
 
 - Kotlin and Jetpack Compose, Android 10 or newer
