@@ -3,15 +3,20 @@ package com.ezscan.app.ui.camera
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
+import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
-import androidx.camera.view.CameraController
-import androidx.camera.view.LifecycleCameraController
-import androidx.camera.view.PreviewView
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,31 +37,38 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ezscan.app.scan.Quad
+import kotlinx.coroutines.awaitCancellation
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 private const val TAG = "ezscan"
 
 /** Frames without a page before the outline goes back to the default frame. */
-private const val LOST_AFTER = 8
+private const val LOST_AFTER = 3
 
 @Composable
 fun CameraScreen(onCaptured: (Capture) -> Unit, onClose: () -> Unit) {
@@ -101,56 +113,96 @@ fun CameraScreen(onCaptured: (Capture) -> Unit, onClose: () -> Unit) {
     }
 }
 
+/** A 4:3 picture, the shape of the camera's sensor, near [target] pixels if given. */
+private fun fourByThree(target: Size?): ResolutionSelector =
+    ResolutionSelector.Builder()
+        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+        .apply {
+            if (target != null) {
+                setResolutionStrategy(
+                    ResolutionStrategy(target, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
+                )
+            }
+        }
+        .build()
+
 @Composable
 private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val worker = remember { Executors.newSingleThreadExecutor() }
     val main = remember { ContextCompat.getMainExecutor(context) }
-    var found by remember { mutableStateOf<Quad?>(null) }
+    var live by remember { mutableStateOf<LiveFrame?>(null) }
+    val pageFound by remember { derivedStateOf { live?.page != null } }
     var busy by remember { mutableStateOf(false) }
 
-    val controller = remember {
-        LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+    // There is no separate preview: the screen shows the very frames that are analyzed.
+    val frames = remember {
+        ImageAnalysis.Builder()
+            .setResolutionSelector(fourByThree(Size(1280, 960)))
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .setOutputImageRotationEnabled(true)
+            .build()
+    }
+    val camera = remember {
+        ImageCapture.Builder().setResolutionSelector(fourByThree(null)).build()
+    }
+
+    DisposableEffect(frames) {
+        var last: Quad? = null
+        var missed = 0
+        frames.setAnalyzer(worker) { image ->
+            image.use {
+                runCatching {
+                    val picture = uprightPicture(it)
+                    val quad = findPage(picture)
+                    if (quad != null) {
+                        missed = 0
+                        val before = last
+                        // Only smooth away tiny jitter. Real movement is followed at once.
+                        last = if (before != null && before.isCloseTo(quad, 0.012f)) before.towards(quad, 0.5f) else quad
+                    } else if (++missed >= LOST_AFTER) {
+                        last = null
+                    }
+                    val frame = LiveFrame(picture.asImageBitmap(), last)
+                    main.execute { live = frame }
+                }.onFailure { e -> Log.w(TAG, "Could not read a camera frame", e) }
+            }
+        }
+        onDispose {
+            frames.clearAnalyzer()
+            worker.shutdown()
         }
     }
 
-    DisposableEffect(controller, owner) {
-        var missed = 0
-        controller.setImageAnalysisAnalyzer(worker) { image ->
-            val quad = image.use {
-                runCatching { detectInFrame(it) }
-                    .onFailure { e -> Log.w(TAG, "Page detection failed", e) }
-                    .getOrNull()
-            }
-            main.execute {
-                if (quad != null) {
-                    missed = 0
-                    val last = found
-                    // Only smooth away tiny jitter. Any real movement is followed at once,
-                    // so the outline doesn't trail behind the page.
-                    found = if (last != null && last.isCloseTo(quad, 0.012f)) last.towards(quad, 0.5f) else quad
-                } else if (++missed >= LOST_AFTER) {
-                    found = null
-                }
-            }
+    LaunchedEffect(owner) {
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        try {
+            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, frames, camera)
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not start the camera", e)
+            Toast.makeText(context, "Couldn't start the camera", Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
         }
-        controller.bindToLifecycle(owner)
-        onDispose {
-            controller.clearImageAnalysisAnalyzer()
-            controller.unbind()
-            worker.shutdown()
+        try {
+            awaitCancellation()
+        } finally {
+            provider.unbind(frames, camera)
         }
     }
 
     fun shoot() {
         busy = true
-        val shown = found ?: Quad.DEFAULT
-        controller.takePicture(
+        val shown = live?.page ?: Quad.DEFAULT
+        camera.takePicture(
             main,
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
+                    // The screen may have been closed while the photo was being taken.
+                    if (worker.isShutdown) {
+                        image.close()
+                        return
+                    }
                     worker.execute {
                         val result = image.use { runCatching { toCapture(it, shown) } }
                         main.execute {
@@ -174,24 +226,17 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // 3:4 is the camera's own shape, so the preview shows everything it sees.
-            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
-                AndroidView(
-                    factory = {
-                        PreviewView(it).apply {
-                            // Draws the preview in the same layer as the outline, so the
-                            // two are always updated together.
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            this.controller = controller
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Outline { found }
+            // 3:4 is the camera's own shape, so the picture shows everything it sees.
+            Canvas(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clipToBounds()) {
+                val frame = live
+                if (frame != null) {
+                    drawImage(frame.picture, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                }
+                drawOutline(frame?.page)
             }
         }
         Text(
-            if (found != null) "Page found" else "Fit the page inside the frame",
+            if (pageFound) "Page found" else "Fit the page inside the frame",
             color = Color.White,
         )
         Box(Modifier.padding(24.dp).size(80.dp), contentAlignment = Alignment.Center) {
@@ -209,21 +254,16 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     }
 }
 
-@Composable
-private fun Outline(page: () -> Quad?) {
-    Canvas(Modifier.fillMaxSize()) {
-        // Read while drawing, so every new outline forces a redraw.
-        val found = page()
-        val quad = found ?: Quad.DEFAULT
-        val color = if (found != null) Color(0xFF4ADE80) else Color.White
-        val points = quad.corners.map { Offset(it.x * size.width, it.y * size.height) }
-        val path = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            points.drop(1).forEach { lineTo(it.x, it.y) }
-            close()
-        }
-        drawPath(path, color.copy(alpha = 0.12f))
-        drawPath(path, color, style = Stroke(width = 3.dp.toPx()))
-        points.forEach { drawCircle(color, radius = 6.dp.toPx(), center = it) }
+private fun DrawScope.drawOutline(page: Quad?) {
+    val quad = page ?: Quad.DEFAULT
+    val color = if (page != null) Color(0xFF4ADE80) else Color.White
+    val points = quad.corners.map { Offset(it.x * size.width, it.y * size.height) }
+    val path = Path().apply {
+        moveTo(points[0].x, points[0].y)
+        points.drop(1).forEach { lineTo(it.x, it.y) }
+        close()
     }
+    drawPath(path, color.copy(alpha = 0.12f))
+    drawPath(path, color, style = Stroke(width = 3.dp.toPx()))
+    points.forEach { drawCircle(color, radius = 6.dp.toPx(), center = it) }
 }

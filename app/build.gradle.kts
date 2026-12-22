@@ -42,7 +42,6 @@ dependencies {
     // Camera preview, frames for page detection, and photo capture.
     implementation("androidx.camera:camera-camera2:1.7.0")
     implementation("androidx.camera:camera-lifecycle:1.7.0")
-    implementation("androidx.camera:camera-view:1.7.0")
 
     // Finding the page's edges and straightening it.
     implementation("org.opencv:opencv:4.14.0")
