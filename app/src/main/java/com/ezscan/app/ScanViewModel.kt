@@ -1,6 +1,7 @@
 package com.ezscan.app
 
 import android.app.Application
+import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,9 +12,11 @@ import androidx.lifecycle.viewModelScope
 import com.ezscan.app.data.Document
 import com.ezscan.app.data.Library
 import com.ezscan.app.data.Page
+import com.ezscan.app.data.loadPicked
 import com.ezscan.app.scan.Filter
 import com.ezscan.app.scan.Quad
 import com.ezscan.app.ui.camera.Capture
+import com.ezscan.app.ui.camera.findPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,6 +57,10 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
 
     /** How many pages are still being processed. */
     var working by mutableIntStateOf(0)
+        private set
+
+    /** How far an import has got, to show while it runs. */
+    var progress by mutableStateOf<String?>(null)
         private set
 
     /** Something that went wrong and should be told to the user. */
@@ -112,6 +119,65 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
             if (at >= 0) inFiles { library.deletePage(documentId, replaced!!.id) }
             if (openId == documentId) pageIndex = pages.indexOf(page)
         }
+    }
+
+    /** Photos picked from the phone become the pages of one new document, in the order picked. */
+    fun importPhotos(photos: List<Uri>) {
+        if (photos.isEmpty()) return
+        val documentId = library.newId()
+        val created = System.currentTimeMillis()
+        openId = documentId
+        pageIndex = 0
+        screen = Screen.Pages
+        working++
+        viewModelScope.launch {
+            var added = 0
+            var failed = 0
+            try {
+                for ((number, photo) in photos.withIndex()) {
+                    progress = "Adding photo ${number + 1} of ${photos.size}"
+                    val page = try {
+                        withContext(files) { importPage(documentId, photo) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("ezscan", "Could not import a photo", e)
+                        failed++
+                        continue
+                    }
+                    val document = documents.find { it.id == documentId }
+                    // Deleted while the import was still running: stop, and don't bring it back.
+                    if (document == null && added > 0) break
+                    put(
+                        document?.copy(pages = document.pages + page)
+                            ?: Document(documentId, defaultName(created), created, listOf(page)),
+                    )
+                    added++
+                }
+            } finally {
+                progress = null
+                working--
+            }
+            if (documents.none { it.id == documentId }) inFiles { library.delete(documentId) }
+            if (failed > 0) {
+                problem = if (photos.size == 1) "Couldn't open that photo"
+                else "Couldn't open $failed of the ${photos.size} photos"
+            }
+        }
+    }
+
+    /** Finds the page in a picked photo, or keeps the whole photo if there is none to find. */
+    private fun importPage(documentId: String, uri: Uri): Page {
+        val photo = loadPicked(getApplication<Application>().contentResolver, uri)
+        val page = Page(library.newId(), findPage(photo) ?: Quad.FULL, Filter.ENHANCED)
+        try {
+            library.savePhoto(documentId, page.id, photo)
+            library.render(documentId, page)
+        } catch (e: Exception) {
+            library.deletePage(documentId, page.id)
+            throw e
+        }
+        return page
     }
 
     fun openDocument(document: Document) {

@@ -49,6 +49,7 @@ fun DocumentScreen(
     document: Document,
     pageIndex: Int,
     busy: Boolean,
+    status: String?,
     scanFile: (Page) -> File,
     onPageShown: (Int) -> Unit,
     onFilter: (Filter) -> Unit,
@@ -81,7 +82,7 @@ fun DocumentScreen(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Page ${pages.indexOf(page) + 1} of ${pages.size}")
+                Text(status ?: "Page ${pages.indexOf(page) + 1} of ${pages.size}")
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

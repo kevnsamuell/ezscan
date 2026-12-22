@@ -18,7 +18,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** The longest side kept of a photo, so saved documents don't grow without limit. */
-private const val PHOTO_SIDE = 4096
+const val PHOTO_SIDE = 4096
 
 /**
  * One page: where the outline is on its photo and how it should look. [revision] goes up

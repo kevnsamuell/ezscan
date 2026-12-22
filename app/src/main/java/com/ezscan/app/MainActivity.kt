@@ -5,8 +5,11 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -57,6 +60,11 @@ class MainActivity : ComponentActivity() {
                 scan.problem = null
             }
         }
+        // Android's own photo picker: the app only ever sees the photos that are chosen.
+        val picker = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(),
+            onResult = scan::importPhotos,
+        )
         val document = scan.open
         when (scan.screen) {
             Screen.Home -> HomeScreen(
@@ -66,7 +74,14 @@ class MainActivity : ComponentActivity() {
                 onRename = scan::rename,
                 onDelete = scan::delete,
                 onCamera = { scan.openCamera() },
-                onImport = { notYet("Import") },
+                onImport = {
+                    picker.launch(
+                        PickVisualMediaRequest.Builder()
+                            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            .setOrderedSelection(true)
+                            .build(),
+                    )
+                },
             )
             is Screen.Camera -> CameraScreen(onCaptured = scan::onCaptured, onClose = scan::closeCamera)
             Screen.Pages -> if (document != null) {
@@ -74,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     document = document,
                     pageIndex = scan.pageIndex,
                     busy = scan.working > 0,
+                    status = scan.progress,
                     scanFile = { scan.scanFile(document, it) },
                     onPageShown = scan::showPage,
                     onFilter = scan::setFilter,
@@ -105,7 +121,4 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
 
-    private fun notYet(feature: String) {
-        Toast.makeText(this, "$feature isn't built yet", Toast.LENGTH_SHORT).show()
-    }
 }

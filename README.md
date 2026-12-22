@@ -8,10 +8,10 @@ An Android app that scans documents with the phone camera and saves a clean resu
 - Crop and straighten, with the outline adjustable afterwards
 - Original, Enhanced and Black & white looks
 - Documents with several pages, saved in the app, with rename and delete
+- Import photos from the phone
 
 ## Planned
 
-- Import photos from the phone
 - Save or share as PDF or image
 
 ## Tech
