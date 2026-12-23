@@ -2,6 +2,7 @@ package com.ezscan.app.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.util.Log
 import androidx.core.graphics.scale
 import com.ezscan.app.scan.Filter
@@ -22,9 +23,10 @@ const val PHOTO_SIDE = 4096
 
 /**
  * One page: where the outline is on its photo and how it should look. [revision] goes up
- * each time the finished scan is redrawn, so the screen knows to load it again.
+ * each time the finished scan is redrawn, so the screen knows to load it again. [turns] is
+ * how many quarter turns clockwise the straightened page is rotated.
  */
-data class Page(val id: String, val quad: Quad, val filter: Filter, val revision: Int = 0)
+data class Page(val id: String, val quad: Quad, val filter: Filter, val revision: Int = 0, val turns: Int = 0)
 
 data class Document(val id: String, val name: String, val created: Long, val pages: List<Page>)
 
@@ -60,7 +62,8 @@ class Library(private val root: File) {
                     .put("id", page.id)
                     .put("quad", corners)
                     .put("filter", page.filter.name)
-                    .put("revision", page.revision),
+                    .put("revision", page.revision)
+                    .put("turns", page.turns),
             )
         }
         val json = JSONObject()
@@ -85,7 +88,8 @@ class Library(private val root: File) {
     fun render(documentId: String, page: Page) {
         val photo = BitmapFactory.decodeFile(photo(documentId, page.id).path)
             ?: throw IOException("The page's photo is missing or damaged")
-        writeJpeg(applyFilter(straighten(photo, page.quad), page.filter), scan(documentId, page.id))
+        val flat = applyFilter(straighten(photo, page.quad), page.filter)
+        writeJpeg(turned(flat, page.turns), scan(documentId, page.id))
     }
 
     fun delete(documentId: String) {
@@ -95,6 +99,12 @@ class Library(private val root: File) {
     fun deletePage(documentId: String, pageId: String) {
         photo(documentId, pageId).delete()
         scan(documentId, pageId).delete()
+    }
+
+    private fun turned(bitmap: Bitmap, turns: Int): Bitmap {
+        if (turns == 0) return bitmap
+        val rotation = Matrix().apply { postRotate(turns * 90f) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, rotation, true)
     }
 
     private fun folder(documentId: String) = File(root, documentId)
@@ -135,6 +145,8 @@ class Library(private val root: File) {
                     quad = Quad(corner(0), corner(1), corner(2), corner(3)),
                     filter = Filter.valueOf(page.getString("filter")),
                     revision = page.getInt("revision"),
+                    // Documents saved before pages could be rotated don't have this.
+                    turns = page.optInt("turns", 0),
                 )
             },
         )

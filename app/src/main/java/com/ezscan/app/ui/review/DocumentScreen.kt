@@ -1,5 +1,6 @@
 package com.ezscan.app.ui.review
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -35,8 +38,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ezscan.app.R
 import com.ezscan.app.data.Document
 import com.ezscan.app.data.Page
 import com.ezscan.app.export.Format
@@ -56,6 +61,7 @@ fun DocumentScreen(
     onPageShown: (Int) -> Unit,
     onFilter: (Filter) -> Unit,
     onAdjust: () -> Unit,
+    onRotate: () -> Unit,
     onRetake: () -> Unit,
     onDeletePage: () -> Unit,
     onAddPage: () -> Unit,
@@ -103,9 +109,10 @@ fun DocumentScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(onClick = onRetake, enabled = !busy) { Text("Retake") }
-                    TextButton(onClick = onAdjust, enabled = !busy) { Text("Adjust outline") }
-                    TextButton(onClick = { confirmDelete = true }, enabled = !busy) { Text("Delete page") }
+                    PageAction("Retake", R.drawable.ic_retake, !busy, onRetake)
+                    PageAction("Rotate", R.drawable.ic_rotate, !busy, onRotate)
+                    PageAction("Crop", R.drawable.ic_crop, !busy, onAdjust)
+                    PageAction("Delete", R.drawable.ic_delete, !busy) { confirmDelete = true }
                 }
                 OutlinedButton(onClick = onAddPage, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Add page")
@@ -169,5 +176,17 @@ fun DocumentScreen(
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One thing to do with the page: its name with its picture beneath. */
+@Composable
+private fun PageAction(label: String, @DrawableRes icon: Int, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label)
+            // The name already says what the button does, so the picture is silent.
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(top = 4.dp).size(24.dp))
+        }
     }
 }

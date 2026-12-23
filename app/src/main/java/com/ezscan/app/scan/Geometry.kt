@@ -112,7 +112,7 @@ fun trueAspect(quad: Quad, width: Int, height: Int): Float {
  * page's true proportions, is at least as detailed as the longest edges in the picture, and
  * is capped so the longer side is at most [maxSide].
  */
-fun outputSize(quad: Quad, width: Int, height: Int, maxSide: Int = 3000): Pair<Int, Int> {
+fun outputSize(quad: Quad, width: Int, height: Int, maxSide: Int = 3840): Pair<Int, Int> {
     fun length(a: Pt, b: Pt) = hypot((a.x - b.x) * width, (a.y - b.y) * height)
     var w = max(length(quad.topLeft, quad.topRight), length(quad.bottomLeft, quad.bottomRight))
     var h = max(length(quad.topLeft, quad.bottomLeft), length(quad.topRight, quad.bottomRight))

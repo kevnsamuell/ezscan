@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                     onPageShown = scan::showPage,
                     onFilter = scan::setFilter,
                     onAdjust = scan::openAdjust,
+                    onRotate = scan::rotate,
                     onRetake = { scan.openCamera(Shot.RETAKE) },
                     onDeletePage = scan::deletePage,
                     onAddPage = { scan.openCamera(Shot.ADD_PAGE) },
