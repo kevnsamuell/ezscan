@@ -12,7 +12,7 @@ Get the APK from the [latest release](https://github.com/kevnsamuell/ezscan/rele
 - Crop and straighten, with the outline adjustable afterwards
 - Original, Enhanced and Black & white looks
 - Rotate a page in quarter turns
-- Flash off, auto or on
+- Flash off, with each photo (Auto) or always lit (On)
 - 4:3 or 16:9 photos in HD, Full HD or 4K UHD
 - Documents with several pages, saved in the app, with rename and delete
 - Import photos from the phone

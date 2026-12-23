@@ -8,10 +8,16 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.core.content.edit
 
-enum class Flash(val label: String, val mode: Int) {
+/**
+ * [mode] is what the flash does as a photo is taken; [torch] keeps the light on while the
+ * camera is showing.
+ */
+enum class Flash(val label: String, val mode: Int, val torch: Boolean = false) {
     OFF("Off", ImageCapture.FLASH_MODE_OFF),
-    AUTO("Auto", ImageCapture.FLASH_MODE_AUTO),
-    ON("On", ImageCapture.FLASH_MODE_ON),
+    /** Fires with every photo, and only then. */
+    AUTO("Auto", ImageCapture.FLASH_MODE_ON),
+    /** Stays lit from the moment it is chosen. */
+    ON("On", ImageCapture.FLASH_MODE_OFF, torch = true),
 }
 
 /** The shape of the picture. [portrait] is width divided by height with the phone upright. */

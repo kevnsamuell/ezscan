@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.DisplayOrientedMeteringPointFactory
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ezscan.app.scan.Quad
 import kotlinx.coroutines.awaitCancellation
@@ -169,6 +171,18 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     }
     val hasFlash = controls?.cameraInfo?.hasFlashUnit() == true
     SideEffect { camera.flashMode = settings.flash.mode }
+    // The light goes out whenever the camera closes, such as on leaving the app, so it is
+    // set again each time the camera opens.
+    DisposableEffect(controls, settings.flash) {
+        val bound = controls
+        val observer = Observer<CameraState> {
+            if (bound != null && it.type == CameraState.Type.OPEN && bound.cameraInfo.hasFlashUnit()) {
+                bound.cameraControl.enableTorch(settings.flash.torch)
+            }
+        }
+        bound?.cameraInfo?.cameraState?.observe(owner, observer)
+        onDispose { bound?.cameraInfo?.cameraState?.removeObserver(observer) }
+    }
 
     DisposableEffect(Unit) {
         onDispose { worker.shutdown() }
