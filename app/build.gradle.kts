@@ -17,8 +17,8 @@ android {
         applicationId = "com.ezscan.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // Only the phone's processor type, so OpenCV doesn't bloat the app.
         ndk { abiFilters += "arm64-v8a" }
     }
