@@ -3,7 +3,6 @@ package com.ezscan.app.ui.camera
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
-import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,9 +14,6 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
-import androidx.camera.core.resolutionselector.AspectRatioStrategy
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.foundation.Canvas
@@ -27,15 +23,19 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -121,19 +123,6 @@ fun CameraScreen(onCaptured: (Capture) -> Unit, onClose: () -> Unit) {
     }
 }
 
-/** A 4:3 picture, the shape of the camera's sensor, near [target] pixels if given. */
-private fun fourByThree(target: Size?): ResolutionSelector =
-    ResolutionSelector.Builder()
-        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-        .apply {
-            if (target != null) {
-                setResolutionStrategy(
-                    ResolutionStrategy(target, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
-                )
-            }
-        }
-        .build()
-
 @Composable
 private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     val context = LocalContext.current
@@ -154,20 +143,35 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
         }
     }
 
+    var settings by remember { mutableStateOf(loadCameraSettings(context)) }
+    fun change(to: CameraSettings) {
+        settings = to
+        saveCameraSettings(context, to)
+    }
+    val shape = settings.shape
+    val quality = settings.quality
+
     // There is no separate preview: the screen shows the very frames that are analyzed.
-    val frames = remember {
+    // They stay small whatever the photo's resolution, to keep the outline quick.
+    val frames = remember(shape) {
         ImageAnalysis.Builder()
-            .setResolutionSelector(fourByThree(Size(1280, 960)))
+            .setResolutionSelector(resolutionSelector(shape, 1280))
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setOutputImageRotationEnabled(true)
             .build()
     }
-    val camera = remember {
+    val camera = remember(shape, quality) {
         ImageCapture.Builder()
-            .setResolutionSelector(fourByThree(null))
+            .setResolutionSelector(resolutionSelector(shape, quality.longSide))
             // A scan is worth a short wait: let focus and exposure settle first.
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .build()
+    }
+    val hasFlash = controls?.cameraInfo?.hasFlashUnit() == true
+    SideEffect { camera.flashMode = settings.flash.mode }
+
+    DisposableEffect(Unit) {
+        onDispose { worker.shutdown() }
     }
 
     DisposableEffect(frames) {
@@ -193,11 +197,11 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
         }
         onDispose {
             frames.clearAnalyzer()
-            worker.shutdown()
         }
     }
 
-    LaunchedEffect(owner) {
+    // Changing the shape or resolution starts the camera again with the new choice.
+    LaunchedEffect(owner, frames, camera) {
         val provider = ProcessCameraProvider.awaitInstance(context)
         try {
             controls = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, frames, camera)
@@ -209,6 +213,7 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
         try {
             awaitCancellation()
         } finally {
+            controls = null
             provider.unbind(frames, camera)
         }
     }
@@ -247,10 +252,30 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The choices have a row of their own, so they never cover the picture.
+        Row(
+            Modifier.fillMaxWidth().height(48.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasFlash) {
+                Choice("Flash", Flash.entries, settings.flash, { "Flash ${it.label.lowercase()}" }, { it.label }, !busy) {
+                    change(settings.copy(flash = it))
+                }
+            }
+            Choice("Aspect ratio", Shape.entries, shape, { it.label }, { it.label }, !busy) {
+                change(settings.copy(shape = it))
+            }
+            Choice("Resolution", Quality.entries, quality, { it.label }, { it.label }, !busy) {
+                change(settings.copy(quality = it))
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // 3:4 is the camera's own shape, so the picture shows everything it sees.
+            // The canvas takes the frame's own shape, so the picture is never stretched and
+            // shows everything that will be in the photo.
+            val ratio = live?.picture?.let { it.width.toFloat() / it.height } ?: shape.portrait
             Canvas(
-                Modifier.fillMaxWidth().aspectRatio(3f / 4f).clipToBounds()
+                Modifier.aspectRatio(ratio).clipToBounds()
                     // Tap to focus on a spot.
                     .pointerInput(Unit) {
                         detectTapGestures { tap ->
@@ -295,10 +320,42 @@ private fun Viewfinder(onCaptured: (Capture) -> Unit) {
             } else {
                 FilledIconButton(
                     onClick = ::shoot,
+                    // Not while the camera is starting or changing over.
+                    enabled = controls != null,
                     modifier = Modifier.fillMaxSize().semantics { contentDescription = "Take photo" },
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White),
                 ) {}
+            }
+        }
+    }
+}
+
+/** A button showing the current choice, which opens a list of the others. */
+@Composable
+private fun <T> Choice(
+    title: String,
+    options: List<T>,
+    selected: T,
+    shown: (T) -> String,
+    listed: (T) -> String,
+    enabled: Boolean,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, enabled = enabled) { Text(shown(selected), color = Color.White) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(title, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontWeight = FontWeight.Bold)
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(listed(option)) },
+                    trailingIcon = if (option == selected) ({ Text("✓") }) else null,
+                    onClick = {
+                        open = false
+                        if (option != selected) onSelect(option)
+                    },
+                )
             }
         }
     }

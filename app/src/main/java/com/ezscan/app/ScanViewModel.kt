@@ -204,6 +204,12 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
         if (page.filter != filter) redraw(page.copy(filter = filter))
     }
 
+    /** Turns the page a quarter turn clockwise. */
+    fun rotate() {
+        val page = openPage ?: return
+        redraw(page.copy(turns = (page.turns + 1) % 4))
+    }
+
     fun openAdjust() {
         screen = Screen.Adjust
     }

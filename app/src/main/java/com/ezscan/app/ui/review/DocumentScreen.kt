@@ -56,6 +56,7 @@ fun DocumentScreen(
     onPageShown: (Int) -> Unit,
     onFilter: (Filter) -> Unit,
     onAdjust: () -> Unit,
+    onRotate: () -> Unit,
     onRetake: () -> Unit,
     onDeletePage: () -> Unit,
     onAddPage: () -> Unit,
@@ -104,8 +105,9 @@ fun DocumentScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     TextButton(onClick = onRetake, enabled = !busy) { Text("Retake") }
-                    TextButton(onClick = onAdjust, enabled = !busy) { Text("Adjust outline") }
-                    TextButton(onClick = { confirmDelete = true }, enabled = !busy) { Text("Delete page") }
+                    TextButton(onClick = onRotate, enabled = !busy) { Text("Rotate") }
+                    TextButton(onClick = onAdjust, enabled = !busy) { Text("Crop") }
+                    TextButton(onClick = { confirmDelete = true }, enabled = !busy) { Text("Delete") }
                 }
                 OutlinedButton(onClick = onAddPage, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Add page")
